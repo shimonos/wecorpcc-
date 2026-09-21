@@ -12,6 +12,7 @@ import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import java.awt.GridLayout;
 import javax.swing.JOptionPane;
@@ -29,6 +30,7 @@ public class SoloPanel extends PluginPanel
 {
     private static final int DWH_TARGET = 4;
     private static final int BGS_TARGET = 200;
+    private static final int METHOD_2_BGS_TARGET = 500;
     private static final int ARCLIGHT_TARGET = 20;
     private Runnable readyCallback;
     private boolean readyMessageSent;
@@ -47,6 +49,9 @@ public class SoloPanel extends PluginPanel
 
     private final JLabel remainingLabel =
             new JLabel("", SwingConstants.CENTER);
+
+    private final JComboBox<String> methodSelector =
+            new JComboBox<>(new String[]{"Method 1", "Method 2"});
 
     private final JButton guideButton =
             new JButton("Guide");
@@ -78,10 +83,14 @@ public class SoloPanel extends PluginPanel
             new JProgressBar(0, DWH_TARGET);
 
     private final JProgressBar bgsProgress =
-            new JProgressBar(0, BGS_TARGET);
+            new JProgressBar(0, METHOD_2_BGS_TARGET);
 
     private final JProgressBar arclightProgress =
             new JProgressBar(0, ARCLIGHT_TARGET);
+
+    private JPanel dwhRowPanel;
+    private JPanel arclightRowPanel;
+    private JPanel bgsRowPanel;
 
     private final JButton resetButton =
             new JButton("Reset Solo Prep");
@@ -124,6 +133,7 @@ public class SoloPanel extends PluginPanel
 
         setupTitle();
         setupModeLabel();
+        setupMethodSelector();
         setupStatusLabel();
         setupProgressBar(dwhProgress);
         setupProgressBar(bgsProgress);
@@ -151,6 +161,8 @@ public class SoloPanel extends PluginPanel
         mainPanel.add(titleLabel);
         mainPanel.add(Box.createVerticalStrut(4));
         mainPanel.add(modeLabel);
+        mainPanel.add(Box.createVerticalStrut(6));
+        mainPanel.add(methodSelector);
         mainPanel.add(Box.createVerticalStrut(10));
         mainPanel.add(createStatusPanel());
         mainPanel.add(Box.createVerticalStrut(6));
@@ -251,6 +263,25 @@ public class SoloPanel extends PluginPanel
                         20
                 )
         );
+    }
+
+    private void setupMethodSelector()
+    {
+        methodSelector.setFocusable(false);
+        methodSelector.setMaximumSize(
+                new Dimension(Integer.MAX_VALUE, 26)
+        );
+        methodSelector.setAlignmentX(Component.CENTER_ALIGNMENT);
+        methodSelector.addActionListener(event ->
+        {
+            resetProgress();
+            refreshDisplay();
+        });
+    }
+
+    private boolean isMethod2()
+    {
+        return methodSelector.getSelectedIndex() == 1;
     }
 
     private void setupStatusLabel()
@@ -365,9 +396,8 @@ public class SoloPanel extends PluginPanel
 
     private JPanel createPreparationPanel()
     {
-        JPanel panel = new JPanel(
-                new GridBagLayout()
-        );
+        JPanel panel = new JPanel();
+        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
 
         panel.setBackground(
                 ColorScheme.DARKER_GRAY_COLOR
@@ -387,19 +417,51 @@ public class SoloPanel extends PluginPanel
                 )
         );
 
-        addPreparationRow(panel, 0, "DWH / Maul", dwhValueLabel, dwhProgress);
+        dwhRowPanel = createPreparationRowPanel(
+                "DWH / Maul",
+                dwhValueLabel,
+                dwhProgress
+        );
 
-        addPreparationRow(
-                panel,
-                1,
+        arclightRowPanel = createPreparationRowPanel(
+                "Arclight / Emberlight",
+                arclightValueLabel,
+                arclightProgress
+        );
+
+        bgsRowPanel = createPreparationRowPanel(
                 "BGS Damage",
                 bgsValueLabel,
                 bgsProgress
         );
 
-        addPreparationRow(panel, 2, "Arclight / Emberlight", arclightValueLabel, arclightProgress);
+        panel.add(dwhRowPanel);
+        panel.add(arclightRowPanel);
+        panel.add(bgsRowPanel);
 
         return panel;
+    }
+
+    private JPanel createPreparationRowPanel(
+            String name,
+            JLabel valueLabel,
+            JProgressBar progressBar)
+    {
+        JPanel rowPanel = new JPanel(new GridBagLayout());
+        rowPanel.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+        rowPanel.setMaximumSize(
+                new Dimension(Integer.MAX_VALUE, 52)
+        );
+
+        addPreparationRow(
+                rowPanel,
+                0,
+                name,
+                valueLabel,
+                progressBar
+        );
+
+        return rowPanel;
     }
 
     private void addPreparationRow(
@@ -661,65 +723,69 @@ public class SoloPanel extends PluginPanel
     {
         SwingUtilities.invokeLater(() ->
         {
-            int shownDwh =
-                    Math.min(
-                            dwhCount,
-                            DWH_TARGET
-                    );
+            boolean method2 = isMethod2();
+            int bgsTarget = method2 ? METHOD_2_BGS_TARGET : BGS_TARGET;
 
-            int shownBgs =
-                    Math.min(
-                            bgsDamage,
-                            BGS_TARGET
-                    );
+            if (dwhRowPanel != null)
+            {
+                dwhRowPanel.setVisible(!method2);
+            }
 
-            int shownArclight =
-                    Math.min(
-                            arclightCount,
-                            ARCLIGHT_TARGET
-                    );
+            if (arclightRowPanel != null)
+            {
+                arclightRowPanel.setVisible(!method2);
+            }
+
+            if (bgsRowPanel != null)
+            {
+                bgsRowPanel.setVisible(true);
+            }
+
+            int shownDwh = Math.min(dwhCount, DWH_TARGET);
+            int shownBgs = Math.min(bgsDamage, bgsTarget);
+            int shownArclight = Math.min(arclightCount, ARCLIGHT_TARGET);
+
+            dwhProgress.setMaximum(DWH_TARGET);
+            arclightProgress.setMaximum(ARCLIGHT_TARGET);
+            bgsProgress.setMaximum(bgsTarget);
 
             dwhProgress.setValue(shownDwh);
             bgsProgress.setValue(shownBgs);
             arclightProgress.setValue(shownArclight);
 
             dwhValueLabel.setText(
-                    shownDwh +
-                            " / " +
-                            DWH_TARGET
-            );
-
-            bgsValueLabel.setText(
-                    shownBgs +
-                            " / " +
-                            BGS_TARGET
+                    method2 ? "Not required" : shownDwh + " / " + DWH_TARGET
             );
 
             arclightValueLabel.setText(
-                    shownArclight +
-                            " / " +
-                            ARCLIGHT_TARGET
+                    method2 ? "Not required" : shownArclight + " / " + ARCLIGHT_TARGET
+            );
+
+            bgsValueLabel.setText(
+                    shownBgs + " / " + bgsTarget
             );
 
             updateProgressColor(
                     dwhProgress,
-                    shownDwh >= DWH_TARGET
-            );
-
-            updateProgressColor(
-                    bgsProgress,
-                    shownBgs >= BGS_TARGET
+                    method2 || shownDwh >= DWH_TARGET
             );
 
             updateProgressColor(
                     arclightProgress,
-                    shownArclight >= ARCLIGHT_TARGET
+                    method2 || shownArclight >= ARCLIGHT_TARGET
             );
 
-            boolean ready =
-                    shownDwh >= DWH_TARGET &&
-                            shownBgs >= BGS_TARGET &&
-                            shownArclight >= ARCLIGHT_TARGET;
+            updateProgressColor(
+                    bgsProgress,
+                    shownBgs >= bgsTarget
+            );
+
+            boolean ready = method2
+                    ? bgsDamage >= METHOD_2_BGS_TARGET
+                    : dwhCount >= DWH_TARGET &&
+                            arclightCount >= ARCLIGHT_TARGET &&
+                            bgsDamage >= BGS_TARGET;
+
             if (ready && !readyMessageSent)
             {
                 readyMessageSent = true;
@@ -734,6 +800,7 @@ public class SoloPanel extends PluginPanel
             {
                 readyMessageSent = false;
             }
+
             statusLabel.setText(
                     ready
                             ? "READY TO KILL"
@@ -755,10 +822,13 @@ public class SoloPanel extends PluginPanel
 
     private void updateRemainingText()
     {
-        boolean ready =
-                dwhCount >= DWH_TARGET &&
-                        bgsDamage >= BGS_TARGET &&
-                        arclightCount >= ARCLIGHT_TARGET;
+        boolean method2 = isMethod2();
+
+        boolean ready = method2
+                ? bgsDamage >= METHOD_2_BGS_TARGET
+                : dwhCount >= DWH_TARGET &&
+                        arclightCount >= ARCLIGHT_TARGET &&
+                        bgsDamage >= BGS_TARGET;
 
         if (ready)
         {
@@ -772,35 +842,49 @@ public class SoloPanel extends PluginPanel
             return;
         }
 
-        int remainingDwh =
-                Math.max(0, DWH_TARGET - dwhCount);
-
-        int remainingBgs =
-                Math.max(0, BGS_TARGET - bgsDamage);
-
-        int remainingArclight =
-                Math.max(0, ARCLIGHT_TARGET - arclightCount);
-
         StringBuilder text =
                 new StringBuilder("<html><center>");
 
-        if (remainingDwh > 0) {
-            text.append("Need ")
-                    .append(remainingDwh)
-                    .append(" more DWH / Maul<br>");
-        }
-
-        if (remainingBgs > 0)
+        if (method2)
         {
+            int remainingBgs =
+                    Math.max(0, METHOD_2_BGS_TARGET - bgsDamage);
+
             text.append("Need ")
                     .append(remainingBgs)
-                    .append(" BGS damage<br>");
+                    .append(" BGS damage");
         }
+        else
+        {
+            int remainingDwh =
+                    Math.max(0, DWH_TARGET - dwhCount);
 
-        if (remainingArclight > 0) {
-            text.append("Need ")
-                    .append(remainingArclight)
-                    .append(" more Arclight / Emberlight<br>");
+            int remainingArclight =
+                    Math.max(0, ARCLIGHT_TARGET - arclightCount);
+
+            int remainingBgs =
+                    Math.max(0, BGS_TARGET - bgsDamage);
+
+            if (remainingDwh > 0)
+            {
+                text.append("Need ")
+                        .append(remainingDwh)
+                        .append(" more DWH / Maul<br>");
+            }
+
+            if (remainingArclight > 0)
+            {
+                text.append("Need ")
+                        .append(remainingArclight)
+                        .append(" more Arclight / Emberlight<br>");
+            }
+
+            if (remainingBgs > 0)
+            {
+                text.append("Need ")
+                        .append(remainingBgs)
+                        .append(" BGS damage<br>");
+            }
         }
 
         text.append("</center></html>");
@@ -852,20 +936,18 @@ public class SoloPanel extends PluginPanel
     {
         String guide =
                 "WeCorpCC Solo Guide\n\n" +
-                        "DWH / Maul\n" +
-                        "- 4 successful specs\n" +
-                        "- Zero damage doesn't count\n\n" +
+                        "Method 1\n" +
+                        "- 4 successful DWH / Maul specs\n" +
+                        "- 20 successful Arclight / Emberlight specs\n" +
+                        "- 200 total BGS spec damage\n\n" +
 
-                        "BGS\n" +
-                        "- Deal 200 total spec damage\n" +
-                        "- Zero damage doesn't count\n\n" +
+                        "Method 2\n" +
+                        "- 500 total BGS spec damage\n\n" +
 
-                        "Arclight / Emberlight\n" +
-                        "- 20 successful specs\n" +
-                        "- Normal attacks don't count\n" +
-                        "- Zero damage doesn't count\n\n" +
+                        "Zero damage doesn't count.\n" +
+                        "Normal Arclight / Emberlight attacks don't count.\n\n" +
 
-                        "READY TO KILL when all goals are complete.";
+                        "READY TO KILL when the selected method is complete.";
 
         JOptionPane.showMessageDialog(
                 this,

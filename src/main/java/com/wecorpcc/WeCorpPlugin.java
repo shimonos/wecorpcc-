@@ -37,7 +37,44 @@ import net.runelite.api.gameval.ItemID;
 @PluginDescriptor(
         name = "WeCorpCC",
         description = "Corp Beast helper for WeCorpCC - tracks players, specs, KPH and more",
-        tags = {"corp", "corporeal beast", "boosting", "wecorp"}
+        tags = {
+                "corp",
+                "corporeal beast",
+                "wecorpcc",
+                "corp beast",
+                "corp helper",
+                "corp tracker",
+                "boosting",
+                "boost",
+                "solo",
+                "mass",
+                "pvm",
+                "bossing",
+                "dwh",
+                "dragon warhammer",
+                "elder maul",
+                "bgs",
+                "bandos godsword",
+                "arclight",
+                "emberlight",
+                "spec",
+                "special attack",
+                "damage",
+                "damage tracker",
+                "sigil",
+                "elysian",
+                "arcane",
+                "spectral",
+                "onyx",
+                "kc",
+                "kill count",
+                "kph",
+                "trip",
+                "tracker",
+                "group",
+                "team",
+                "discord"
+        }
 )
 public class WeCorpPlugin extends Plugin {
     private static final int CORP_REGION = 11844;
@@ -54,6 +91,7 @@ public class WeCorpPlugin extends Plugin {
 
     private int overlayDwhLanded = 0;
     private int overlayMaulLanded = 0;
+    private int localCorpDamage = 0;
     private int pendingSoloSpecGameCycle = 0;
 
     private boolean pendingMassBgs;
@@ -123,12 +161,6 @@ public class WeCorpPlugin extends Plugin {
     private ClientThread clientThread;
 
     @Inject
-    private okhttp3.OkHttpClient httpClient;
-
-    @Inject
-    private com.google.gson.Gson gson;
-
-    @Inject
     private WeCorpConfig config;
 
     @Inject
@@ -145,7 +177,6 @@ public class WeCorpPlugin extends Plugin {
     private MassPanel massPanel;
     private SoloPanel soloPanel;
     private ModePanel modePanel;
-    private CorpMassLobbyPanel corpMassLobbyPanel;
 
     private NavigationButton navButton;
 
@@ -159,13 +190,6 @@ public class WeCorpPlugin extends Plugin {
         massPanel.setResetCallback(this::resetMassMode);
 
         soloPanel = new SoloPanel();
-
-        corpMassLobbyPanel = new CorpMassLobbyPanel(
-                client,
-                clientThread,
-                httpClient,
-                gson
-        );
 
         soloPanel.setReadyCallback(() ->
                 clientThread.invoke(() ->
@@ -182,7 +206,7 @@ public class WeCorpPlugin extends Plugin {
                 panel,
                 massPanel,
                 soloPanel,
-                corpMassLobbyPanel,
+                weCorpOverlay,
                 mode ->
                 {
                     configManager.setConfiguration(
@@ -494,6 +518,7 @@ public class WeCorpPlugin extends Plugin {
             corpKillProcessed = false;
             killStartTime = System.currentTimeMillis();
             corpDeathTime = 0;
+            localCorpDamage = 0;
         }
 
         String kphValue = calculateKph();
@@ -920,6 +945,16 @@ public class WeCorpPlugin extends Plugin {
 
         int damage =
                 event.getHitsplat().getAmount();
+
+        /*
+         * Current-kill damage dealt by this RuneLite client only.
+         * This event is already restricted above to Corp hitsplats
+         * marked as the local player's own hit.
+         */
+        if (damage > 0) {
+            localCorpDamage += damage;
+        }
+
         /*
          * Boosting overlay confirmed DWH / Elder Maul.
          *
@@ -1207,6 +1242,7 @@ public class WeCorpPlugin extends Plugin {
 
             overlayDwhLanded = 0;
             overlayMaulLanded = 0;
+            localCorpDamage = 0;
             if (soloPanel != null) {
                 soloPanel.resetProgress();
             }
@@ -1423,6 +1459,7 @@ public class WeCorpPlugin extends Plugin {
         bgsCount.clear();
         maulCount.clear();
         voidwakerCount.clear();
+        localCorpDamage = 0;
 
         if (panel != null) {
             panel.clearDisplayedSpecs();
@@ -1652,6 +1689,11 @@ public class WeCorpPlugin extends Plugin {
         }
 
         return total;
+    }
+
+    int getLocalCorpDamage()
+    {
+        return localCorpDamage;
     }
 
     @Provides

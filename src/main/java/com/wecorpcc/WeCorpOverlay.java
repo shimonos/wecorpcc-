@@ -25,6 +25,7 @@ public class WeCorpOverlay extends OverlayPanel
     private final NPCManager npcManager;
     private final WeCorpPlugin plugin;
     private final WeCorpConfig config;
+    private boolean overlayEnabled = true;
 
     @Inject
     public WeCorpOverlay(
@@ -41,9 +42,19 @@ public class WeCorpOverlay extends OverlayPanel
         setPosition(OverlayPosition.TOP_LEFT);
     }
 
+    void setOverlayEnabled(boolean enabled)
+    {
+        overlayEnabled = enabled;
+    }
+
     @Override
     public Dimension render(Graphics2D graphics)
     {
+        if (!overlayEnabled)
+        {
+            return null;
+        }
+
         Player localPlayer = client.getLocalPlayer();
 
         if (localPlayer == null)
@@ -73,6 +84,14 @@ public class WeCorpOverlay extends OverlayPanel
         );
 
         addCorpHp(corp);
+
+        panelComponent.getChildren().add(
+                LineComponent.builder()
+                        .left("Your Damage")
+                        .right(String.valueOf(
+                                plugin.getLocalCorpDamage()))
+                        .build()
+        );
 
         /*
          * Boosting gets the full overlay.

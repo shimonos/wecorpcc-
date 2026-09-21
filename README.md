@@ -1,6 +1,6 @@
 # WeCorpCC
 
-A RuneLite plugin designed to improve the Corporeal Beast experience with dedicated modes for Boosting, Solo, and Mass worlds.
+A RuneLite plugin designed to improve the Corporeal Beast experience with dedicated modes for Boosting, Solo, and Mass.
 
 ## Features
 
@@ -11,17 +11,21 @@ A RuneLite plugin designed to improve the Corporeal Beast experience with dedica
 - Kill timer
 - Fang, Voidwaker, DWH, BGS and Elder Maul spec tracking
 - Package tracking
-- Customer management
+- Client management
 - Player status indicators
 - Low HP warnings
 - Quick player actions
+- Game overlay with Corp HP, Your Damage, current target, Client HP, and DWH / Maul total
 
 ### Solo Mode
 - Solo Corp preparation helper
+- Method 1: 4 DWH / Elder Maul, 20 Arclight / Emberlight, then 200 BGS
+- Method 2: 500 BGS
 - Spec tracking
 - Ready notification
 - Session timer
 - Reset support
+- Game overlay with Corp HP and Your Damage
 
 ### Mass Mode
 - Active member tracking
@@ -34,6 +38,17 @@ A RuneLite plugin designed to improve the Corporeal Beast experience with dedica
   - Spectral Sigil
   - Elysian Sigil
 - Session reset
+- Game overlay with Corp HP and Your Damage
+
+## Game Overlay
+
+The WeCorpCC game overlay is available while at Corp and is enabled by default.
+
+- Use the `Overlay ✓` / `Overlay ✕` button in the WeCorpCC side panel to show or hide it.
+- Your Damage tracks your local damage to the current Corp kill.
+- Damage resets for a new Corp encounter and when leaving the Corp area.
+- In Boosting mode, the overlay also shows the current target, Client HP, and DWH / Maul total.
+- Client HP provides a visual low-HP warning.
 
 ## Plugin Modes
 
@@ -58,5 +73,4 @@ Shimonos
 
 ## License
 
-BSD-2-Clause# Example
-An example greeter plugin
+BSD-2-Clause

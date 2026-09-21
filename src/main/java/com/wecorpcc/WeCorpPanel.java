@@ -88,7 +88,7 @@ public class WeCorpPanel extends PluginPanel
 
     private final JLabel titleLabel =
             new JLabel(
-                    "WeCorpCC v2",
+                    "WeCorpCC v3",
                     SwingConstants.CENTER
             );
 

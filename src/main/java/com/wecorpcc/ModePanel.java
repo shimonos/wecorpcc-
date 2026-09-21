@@ -21,7 +21,6 @@ public class ModePanel extends PluginPanel
     private static final String BOOSTING_CARD = "BOOSTING";
     private static final String SOLO_CARD = "SOLO";
     private static final String MASS_CARD = "MASS";
-    private static final String LOBBY_CARD = "LOBBY";
 
     private static final Color ACTIVE_COLOR =
             new Color(50, 205, 50);
@@ -39,9 +38,9 @@ public class ModePanel extends PluginPanel
             new EnumMap<>(PluginMode.class);
 
     private final Consumer<PluginMode> modeChangedCallback;
-
-    private JButton lobbyButton;
-    private boolean lobbyActive = false;
+    private final WeCorpOverlay weCorpOverlay;
+    private JButton overlayToggleButton;
+    private boolean overlayEnabled = true;
 
     private PluginMode currentMode =
             PluginMode.BOOSTING;
@@ -50,11 +49,12 @@ public class ModePanel extends PluginPanel
             WeCorpPanel boostingPanel,
             MassPanel massPanel,
             SoloPanel soloPanel,
-            CorpMassLobbyPanel lobbyPanel,
+            WeCorpOverlay weCorpOverlay,
             Consumer<PluginMode> modeChangedCallback)
     {
         this.modeChangedCallback =
                 modeChangedCallback;
+        this.weCorpOverlay = weCorpOverlay;
 
         setLayout(new BorderLayout());
         setBackground(ColorScheme.DARK_GRAY_COLOR);
@@ -81,11 +81,6 @@ public class ModePanel extends PluginPanel
                 massPanel,
                 MASS_CARD
         );
-        cardPanel.add(
-                lobbyPanel,
-                LOBBY_CARD
-        );
-
         add(selectorPanel, BorderLayout.NORTH);
         add(cardPanel, BorderLayout.CENTER);
 
@@ -138,18 +133,15 @@ public class ModePanel extends PluginPanel
                 )
         );
 
-        lobbyButton = new JButton("Lobby");
-
-        lobbyButton.setFocusable(false);
-
-        lobbyButton.setFont(
-                lobbyButton.getFont().deriveFont(
+        overlayToggleButton = new JButton();
+        overlayToggleButton.setFocusable(false);
+        overlayToggleButton.setFont(
+                overlayToggleButton.getFont().deriveFont(
                         Font.BOLD,
                         10f
                 )
         );
-
-        lobbyButton.setBorder(
+        overlayToggleButton.setBorder(
                 BorderFactory.createEmptyBorder(
                         5,
                         7,
@@ -157,25 +149,26 @@ public class ModePanel extends PluginPanel
                         7
                 )
         );
-
-        lobbyButton.addActionListener(event ->
+        overlayToggleButton.setToolTipText(
+                "Show or hide the WeCorpCC game overlay"
+        );
+        overlayToggleButton.addActionListener(event ->
         {
-            lobbyActive = true;
+            overlayEnabled = !overlayEnabled;
 
-            cardLayout.show(
-                    cardPanel,
-                    LOBBY_CARD
-            );
+            if (weCorpOverlay != null)
+            {
+                weCorpOverlay.setOverlayEnabled(
+                        overlayEnabled
+                );
+            }
 
-            refreshModeButtons();
-
-            revalidate();
-            repaint();
+            refreshOverlayToggle();
         });
 
-        selectorPanel.add(
-                lobbyButton
-        );
+        selectorPanel.add(overlayToggleButton);
+        refreshOverlayToggle();
+
         return selectorPanel;
     }
 
@@ -231,8 +224,6 @@ public class ModePanel extends PluginPanel
                             : mode;
 
             currentMode = safeMode;
-            lobbyActive = false;
-
             switch (safeMode)
             {
                 case MASS:
@@ -265,14 +256,37 @@ public class ModePanel extends PluginPanel
         });
     }
 
+    private void refreshOverlayToggle()
+    {
+        if (overlayToggleButton == null)
+        {
+            return;
+        }
+
+        overlayToggleButton.setText(
+                overlayEnabled
+                        ? "Overlay ✓"
+                        : "Overlay ✕"
+        );
+
+        overlayToggleButton.setForeground(
+                overlayEnabled
+                        ? ACTIVE_COLOR
+                        : Color.RED
+        );
+
+        overlayToggleButton.setBackground(
+                ColorScheme.MEDIUM_GRAY_COLOR
+        );
+    }
+
     private void refreshModeButtons()
     {
         for (Map.Entry<PluginMode, JButton> entry :
                 modeButtons.entrySet())
         {
             boolean active =
-                    !lobbyActive &&
-                            entry.getKey() == currentMode;
+                    entry.getKey() == currentMode;
             JButton button =
                     entry.getValue();
 
@@ -313,22 +327,5 @@ public class ModePanel extends PluginPanel
                             : ColorScheme.DARKER_GRAY_COLOR
             );
         }
-        lobbyButton.setText(
-                lobbyActive
-                        ? "● Lobby"
-                        : "○ Lobby"
-        );
-
-        lobbyButton.setForeground(
-                lobbyActive
-                        ? ACTIVE_COLOR
-                        : INACTIVE_COLOR
-        );
-
-        lobbyButton.setBackground(
-                lobbyActive
-                        ? ColorScheme.MEDIUM_GRAY_COLOR
-                        : ColorScheme.DARKER_GRAY_COLOR
-        );
     }
 }
