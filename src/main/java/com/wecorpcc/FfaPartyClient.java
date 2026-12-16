@@ -15,12 +15,13 @@ import java.util.concurrent.TimeUnit;
 final class FfaPartyClient implements AutoCloseable {
 
     private final OkHttpClient http;
-    private final Gson gson = new com.google.gson.GsonBuilder().serializeNulls().create();
+    private final Gson gson;
     private final SecureRandom random = new SecureRandom();
 
     private volatile boolean closed;
 
-    FfaPartyClient(OkHttpClient client) {
+    FfaPartyClient(OkHttpClient client, Gson gson) {
+        this.gson = gson.newBuilder().serializeNulls().create();
         http = client.newBuilder()
             .followRedirects(false)
             .followSslRedirects(false)

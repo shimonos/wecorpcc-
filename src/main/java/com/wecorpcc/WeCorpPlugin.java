@@ -242,6 +242,8 @@ public class WeCorpPlugin extends Plugin {
     private FfaPartyManager partyManager;
     @Inject
     private okhttp3.OkHttpClient ffaHttpClient;
+    @Inject
+    private com.google.gson.Gson ffaGson;
     
 private WeCorpConfig ffaRules() {
     if (partyManager == null
@@ -338,8 +340,8 @@ private WeCorpConfig ffaRules() {
 
     @Override
     protected void startUp() {
-        sharedFfa=new FfaSharedClient(ffaHttpClient);
-        partyFfa=new FfaPartyClient(ffaHttpClient);
+        sharedFfa=new FfaSharedClient(ffaHttpClient, ffaGson);
+        partyFfa=new FfaPartyClient(ffaHttpClient, ffaGson);
         partyManager=new FfaPartyManager(partyFfa);
         partyManager.setPartyEndedListener(() -> clientThread.invoke(() -> { if (config.pluginMode() == PluginMode.FFA) { client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", "WeCorpCC FFA: The party has ended.", null); } }));
         partyManager.setGeneralTransferListener(() -> clientThread.invoke(() -> { if (config.pluginMode() == PluginMode.FFA) { client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", "WeCorpCC FFA: You are now the General.", null); } }));

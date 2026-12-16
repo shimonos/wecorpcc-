@@ -40,7 +40,7 @@ final class FfaSharedClient implements AutoCloseable {
             if(response.isSuccessful() && response.body()!=null) {
                 String raw=response.peekBody(65537).string();
                 if(raw.length()>65536) throw new IllegalArgumentException("Response too large");
-                JsonArray entries=new Gson().fromJson(raw,JsonArray.class);
+                JsonArray entries=gson.fromJson(raw,JsonArray.class);
                 Map<Integer,Integer> counts=new TreeMap<>();
                 for(JsonElement entry:entries) {
                     JsonObject obj=entry.getAsJsonObject();
@@ -57,11 +57,13 @@ final class FfaSharedClient implements AutoCloseable {
         } catch(Exception ignored) { }
         if(Objects.equals(url,directoryUrl)) directoryListener.accept(result);
     }
+    private final Gson gson;
     private static final class Target {
         final String url; final int world, players; final long observed = System.nanoTime();
         Target(String url, int world, int players) { this.url=url; this.world=world; this.players=players; }
     }
-    FfaSharedClient(OkHttpClient client) {
+    FfaSharedClient(OkHttpClient client, Gson gson) {
+        this.gson = gson;
         http=client.newBuilder().followRedirects(false).followSslRedirects(false).connectTimeout(3,TimeUnit.SECONDS).readTimeout(3,TimeUnit.SECONDS).callTimeout(5,TimeUnit.SECONDS).build();
         worker.scheduleWithFixedDelay(() -> { report(); fetchDirectory(); }, 0, 60, TimeUnit.SECONDS);
     }
