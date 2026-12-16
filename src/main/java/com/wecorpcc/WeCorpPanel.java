@@ -712,7 +712,7 @@ public class WeCorpPanel extends PluginPanel
         discordButton.addActionListener(
                 event ->
                         LinkBrowser.browse(
-                                "https://discord.gg/DvsmHfHnVX"
+                                "https://discord.gg/54NnsDFRdE"
                         )
         );
     }

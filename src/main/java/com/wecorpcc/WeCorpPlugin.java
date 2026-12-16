@@ -27,6 +27,7 @@ import net.runelite.api.events.GameTick;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.game.ItemManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.ui.ClientToolbar;
@@ -48,6 +49,8 @@ import net.runelite.api.gameval.ItemID;
                 "boost",
                 "solo",
                 "mass",
+                "ffa",
+                "team competition",
                 "pvm",
                 "bossing",
                 "dwh",
@@ -73,7 +76,20 @@ import net.runelite.api.gameval.ItemID;
                 "tracker",
                 "group",
                 "team",
-                "discord"
+                "discord",
+                "split",
+                "corp ffa",
+                "boosting corp",
+                "corp mass",
+                "corp solo",
+                "corp team",
+                "corp lobby",
+                "loot split",
+                "corp boosting",
+                "special attack tracker",
+                "gear",
+                "rules",
+                "corporeal beast ffa"
         }
 )
 public class WeCorpPlugin extends Plugin {
@@ -111,11 +127,53 @@ public class WeCorpPlugin extends Plugin {
     private long lastAtCorpTime;
     private int lastSpecialEnergy = -1;
     private long killStartTime;
+    private long ffaTimingStart, ffaTimingLastTick;
+    private int ffaTimingWorld = -1;
+    private boolean ffaTimingPreviousAbsent;
+
+    private void invalidateFfaTiming() {
+        ffaTimingStart = 0;
+        ffaTimingLastTick = 0;
+        ffaTimingWorld = -1;
+        ffaTimingPreviousAbsent = false;
+        if (ffaPanel != null) ffaPanel.updateKillClock(-1);
+    }
+
+    private void updateFfaTiming(boolean corpFound) {
+        if (config.pluginMode() != PluginMode.FFA || !atCorp || ffaPanel == null) {
+            if (ffaTimingLastTick != 0) invalidateFfaTiming();
+            return;
+        }
+        long now = System.nanoTime();
+        int world = client.getWorld();
+        if (ffaTimingWorld != world || ffaTimingLastTick == 0 || now - ffaTimingLastTick > 3_000_000_000L) {
+            invalidateFfaTiming();
+            ffaTimingWorld = world;
+        }
+        ffaTimingLastTick = now;
+        if (!corpFound) {
+            ffaTimingStart = 0;
+            ffaTimingPreviousAbsent = true;
+        } else if (ffaTimingPreviousAbsent) {
+            ffaTimingPreviousAbsent = false;
+            ffaTimingStart = now;
+        }
+        ffaPanel.updateKillClock(ffaTimingStart == 0 ? -1 : (now - ffaTimingStart) / 1_000_000L);
+    }
+
     private long tripStartTime;
     private long lastDropTime;
     private long corpDeathTime;
     private static final int ARCLIGHT_ID = 19675;
     private String lastDropMessage = "";
+
+    @Inject
+    private ItemManager itemManager;
+    private final Map<String, Long> massLootValues = new HashMap<>();
+    private final Set<String> massLootLines = new HashSet<>();
+    private static final java.util.regex.Pattern MASS_DROP = java.util.regex.Pattern.compile(
+            "^(.+?) received a drop: (?:(\\d[\\d,]*) x )?(.+)$",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
 
     private boolean corpAlive;
     // Locks one KC to one real Corp spawn/death cycle.
@@ -173,16 +231,119 @@ public class WeCorpPlugin extends Plugin {
 
     @Inject
     private WeCorpOverlay weCorpOverlay;
+
     private WeCorpPanel panel;
     private MassPanel massPanel;
     private SoloPanel soloPanel;
     private ModePanel modePanel;
+    private FfaPanel ffaPanel;
+    private FfaSharedClient sharedFfa;
+    private FfaPartyClient partyFfa;
+    private FfaPartyManager partyManager;
+    @Inject
+    private okhttp3.OkHttpClient ffaHttpClient;
+    
+private WeCorpConfig ffaRules() {
+    if (partyManager == null
+        || config.pluginMode() != PluginMode.FFA
+        || !config.ffaPartyEnabled()) {
+        return config;
+    }
+
+    final com.google.gson.JsonObject rules =
+        partyManager.getRules();
+
+    if (rules == null) return config;
+
+    try {
+        int bodyTier = rules.get("bodyTier").getAsInt();
+        int legTier = rules.get("legTier").getAsInt();
+
+        if (bodyTier < 1
+            || bodyTier > FfaGearTier.values().length
+            || legTier < 1
+            || legTier > FfaGearTier.values().length) {
+            return config;
+        }
+
+        String[] booleanKeys = {
+            "torvaHelmet",
+            "oathplateHelmet",
+            "infernalCape",
+            "requireSpecs",
+            "allowVoidwaker",
+            "allowHalberd"
+        };
+
+        for (String key : booleanKeys) {
+            if (!rules.has(key)
+                || !rules.get(key).isJsonPrimitive()
+                || !rules.get(key).getAsJsonPrimitive().isBoolean()) {
+                return config;
+            }
+        }
+
+        return new WeCorpConfig() { public FfaGearTier ffaBodyTier() { return FfaGearTier.values()[bodyTier - 1]; } public FfaGearTier ffaLegTier() { return FfaGearTier.values()[legTier - 1]; } public boolean ffaAllowTorvaHelmet() { return rules.get("torvaHelmet").getAsBoolean(); } public boolean ffaAllowOathplateHelmet() { return rules.get("oathplateHelmet").getAsBoolean(); } public boolean ffaAllowInfernalCape() { return rules.get("infernalCape").getAsBoolean(); } public boolean ffaRequireDwhMaul() { return rules.get("requireSpecs").getAsBoolean(); } public boolean ffaAllowVoidwakerSpec() { return rules.get("allowVoidwaker").getAsBoolean(); } public boolean ffaAllowHalberdSpec() { return rules.get("allowHalberd").getAsBoolean(); } };
+
+    } catch (RuntimeException e) {
+        return config;
+    }
+}
+
+    private boolean isPublicCorpPartyRoom(Player p) {
+        return p != null && p.getWorldLocation() != null && p.getWorldLocation().getRegionID() == CORP_REGION && !client.isInInstancedRegion();
+    }
+
+    private void updateFfaParty(Player p) {
+        if (partyManager == null) return;
+
+        if (!config.ffaPartyEnabled()) {
+            partyManager.disable();
+            return;
+        }
+
+        boolean eligible =
+            p != null
+            && config.pluginMode() == PluginMode.FFA
+            && config.ffaPartyEnabled()
+            && isPublicCorpPartyRoom(p);
+
+       partyManager.update(
+    eligible ? config.ffaServerUrl() : "",
+    eligible ? client.getWorld() : 0,
+    eligible,
+    eligible && config.ffaShareUsername()
+        ? p.getName()
+        : null
+);
+    }
+    private void updateSharedFfa(Player p){
+        updateFfaParty(p);
+        if(sharedFfa==null)return;
+        boolean monitoring=config.pluginMode()==PluginMode.FFA && config.ffaSharedEnabled();
+        sharedFfa.directory(config.ffaServerUrl(),monitoring);
+        boolean enabled=p!=null && atCorp && monitoring;
+        sharedFfa.update(enabled?config.ffaServerUrl():"",enabled?client.getWorld():0,enabled?ffaRows.size():0);
+    }
+    private final FfaLiveTracker ffaLive = new FfaLiveTracker();
+    private volatile List<FfaLiveTracker.Row> ffaRows = java.util.Collections.emptyList();
+    List<FfaLiveTracker.Row> getFfaRows() { return ffaRows; }
+    String getFfaGeneralName() { FfaPartyManager manager = partyManager; return manager == null ? null : manager.getGeneralName(); }
+    private boolean ffaKillCounted;
+    private final Set<String> ffaLootLines = new HashSet<>();
 
     private NavigationButton navButton;
+    private boolean navigationAdded;
 
 
     @Override
     protected void startUp() {
+        sharedFfa=new FfaSharedClient(ffaHttpClient);
+        partyFfa=new FfaPartyClient(ffaHttpClient);
+        partyManager=new FfaPartyManager(partyFfa);
+        partyManager.setPartyEndedListener(() -> clientThread.invoke(() -> { if (config.pluginMode() == PluginMode.FFA) { client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", "WeCorpCC FFA: The party has ended.", null); } }));
+        partyManager.setGeneralTransferListener(() -> clientThread.invoke(() -> { if (config.pluginMode() == PluginMode.FFA) { client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", "WeCorpCC FFA: You are now the General.", null); } }));
+        partyManager.setCreationListener(() -> clientThread.invoke(() -> { if (config.pluginMode() == PluginMode.FFA) { client.addChatMessage(ChatMessageType.GAMEMESSAGE, " ".trim(), "WeCorpCC FFA: Party created.", null); } }));
 
         panel = new WeCorpPanel();
 
@@ -193,7 +354,7 @@ public class WeCorpPlugin extends Plugin {
 
         soloPanel.setReadyCallback(() ->
                 clientThread.invoke(() ->
-                        client.addChatMessage(
+                        sendNonFfaChatMessage(
                                 ChatMessageType.GAMEMESSAGE,
                                 "",
                                 "<col=00ff00>WeCorpCC: Corp is ready to kill!</col>",
@@ -202,11 +363,21 @@ public class WeCorpPlugin extends Plugin {
                 )
         );
 
+        ffaPanel = new FfaPanel(() -> {
+            configManager.setConfiguration("wecorpcc", "ffaBodyTier", FfaGearTier.BASIC);
+            configManager.setConfiguration("wecorpcc", "ffaLegTier", FfaGearTier.BASIC);
+            configManager.setConfiguration("wecorpcc", "ffaAllowTorvaHelmet", true);
+            configManager.setConfiguration("wecorpcc", "ffaAllowOathplateHelmet", true);
+            configManager.setConfiguration("wecorpcc", "ffaAllowInfernalCape", true);
+            configManager.setConfiguration("wecorpcc", "ffaRequireDwhMaul", true);
+        }, ffaLive::violationHistory, partyManager);
+        sharedFfa.setDirectoryListener(ffaPanel::updateActiveWorlds);
+        sharedFfa.directory(config.ffaServerUrl(),config.pluginMode()==PluginMode.FFA && config.ffaSharedEnabled());
         modePanel = new ModePanel(
                 panel,
                 massPanel,
                 soloPanel,
-                weCorpOverlay,
+                ffaPanel,
                 mode ->
                 {
                     configManager.setConfiguration(
@@ -221,7 +392,7 @@ public class WeCorpPlugin extends Plugin {
 
         panel.setPackageCompleteCallback(message ->
                 clientThread.invoke(() ->
-                        client.addChatMessage(
+                        sendNonFfaChatMessage(
                                 ChatMessageType.GAMEMESSAGE,
                                 "",
                                 "<col=ffff00>" + message + "</col>",
@@ -299,9 +470,7 @@ public class WeCorpPlugin extends Plugin {
                         .panel(modePanel)
                         .build();
 
-        clientToolbar.addNavigation(
-                navButton
-        );
+        updatePanelVisibility();
 
         overlayManager.add(weCorpOverlay);
 
@@ -320,6 +489,20 @@ public class WeCorpPlugin extends Plugin {
 
         lastSpecialEnergy =
                 client.getVarpValue(300);
+    }
+
+    private synchronized void updatePanelVisibility() {
+        if (navButton == null) {
+            return;
+        }
+        boolean visible = config.showPanelLayout();
+        if (visible && !navigationAdded) {
+            clientToolbar.addNavigation(navButton);
+            navigationAdded = true;
+        } else if (!visible && navigationAdded) {
+            clientToolbar.removeNavigation(navButton);
+            navigationAdded = false;
+        }
     }
 
     private void applyPluginMode() {
@@ -345,10 +528,21 @@ public class WeCorpPlugin extends Plugin {
             return;
         }
 
+        if (partyManager != null && "ffaShareUsername".equals(event.getKey())) { partyManager.consentChanged(); }
+        if (partyManager != null && ("ffaPartyEnabled".equals(event.getKey()) || "ffaServerUrl".equals(event.getKey()) || "pluginMode".equals(event.getKey()))) {
+            partyManager.disable();
+        }
+        if (sharedFfa != null && ("pluginMode".equals(event.getKey()) || "ffaAnonymousCountsEnabled".equals(event.getKey()) || "ffaServerUrl".equals(event.getKey()))) {
+            sharedFfa.update("",0,0);
+            sharedFfa.directory(config.ffaServerUrl(),config.pluginMode()==PluginMode.FFA && config.ffaSharedEnabled());
+        }
         if ("pluginMode".equals(
                 event.getKey()
         )) {
+            invalidateFfaTiming();
             applyPluginMode();
+        } else if ("showPanelLayout".equals(event.getKey())) {
+            updatePanelVisibility();
         }
     }
 
@@ -361,6 +555,8 @@ public class WeCorpPlugin extends Plugin {
         massFangCount.clear();
         massVoidwakerCount.clear();
         massDwhCount.clear();
+        massLootValues.clear();
+        massLootLines.clear();
 
         /*
          * Clear the Mass kill totals stored in the plugin.
@@ -400,10 +596,19 @@ public class WeCorpPlugin extends Plugin {
 
     @Override
     protected void shutDown() {
-        if (navButton != null) {
-            clientToolbar.removeNavigation(navButton);
+        if(sharedFfa!=null){sharedFfa.close();sharedFfa=null;}
+        if(partyManager!=null){partyManager.close();partyManager=null;partyFfa=null;}
+        if(partyFfa!=null){partyFfa.close();partyFfa=null;}
+        synchronized (this) {
+            if (navButton != null && navigationAdded) {
+                clientToolbar.removeNavigation(navButton);
+            }
+            navigationAdded = false;
+            navButton = null;
         }
 
+        massLootValues.clear();
+        massLootLines.clear();
         overlayManager.remove(weCorpOverlay);
         clearData();
         lastSpecialEnergy = -1;
@@ -441,6 +646,8 @@ public class WeCorpPlugin extends Plugin {
         Player localPlayer = client.getLocalPlayer();
 
         if (localPlayer == null) {
+            updateSharedFfa(null);
+            if (ffaTimingLastTick != 0) invalidateFfaTiming();
             return;
         }
         if (pendingSoloDwh ||
@@ -499,11 +706,19 @@ public class WeCorpPlugin extends Plugin {
         }
 
 
+        updateFfaTiming(corpFound);
         if (!atCorp) {
+            updateSharedFfa(null);
+            ffaLive.leave();
+            ffaRows = java.util.Collections.emptyList();
+            if (ffaPanel != null) { ffaPanel.live(ffaRows); ffaPanel.endHistoryKill(); }
             handleOutsideCorp();
             return;
         }
 
+        if (config.pluginMode() == PluginMode.FFA && ffaPanel != null) {
+            ffaPanel.tick();
+        }
         lastAtCorpTime = System.currentTimeMillis();
 
         if (tripStartTime == 0) {
@@ -514,6 +729,11 @@ public class WeCorpPlugin extends Plugin {
                 corpFound &&
                 (corpDeathTime == 0 ||
                         getRespawnSecondsRemaining() == 0)) {
+            massLootLines.clear();
+            ffaLootLines.clear();
+            if (ffaPanel != null) ffaPanel.endHistoryKill();
+            ffaKillCounted = false;
+            if (config.pluginMode() == PluginMode.FFA) { ffaLive.scan(client, ffaRules(), itemManager); ffaLive.begin(); }
             corpAlive = true;
             corpKillProcessed = false;
             killStartTime = System.currentTimeMillis();
@@ -521,6 +741,12 @@ public class WeCorpPlugin extends Plugin {
             localCorpDamage = 0;
         }
 
+        if (config.pluginMode() == PluginMode.FFA && ffaPanel != null) {
+            ffaLive.scan(client, ffaRules(), itemManager);
+            ffaRows = ffaLive.rows(ffaRules());
+            ffaPanel.live(ffaRows);
+        } else { ffaLive.leave(); ffaRows = java.util.Collections.emptyList(); }
+        updateSharedFfa(localPlayer);
         String kphValue = calculateKph();
 
         long tripSeconds =
@@ -570,7 +796,7 @@ public class WeCorpPlugin extends Plugin {
         if (target > 0 &&
                 totalKills >= target &&
                 lastAnnouncedTarget < target) {
-            client.addChatMessage(
+            sendNonFfaChatMessage(
                     ChatMessageType.GAMEMESSAGE,
                     "",
                     "<col=0066CC>WeCorpCC: Target reached! " +
@@ -699,7 +925,18 @@ public class WeCorpPlugin extends Plugin {
 
         int animation =
                 player.getAnimation();
+        if (config.pluginMode() == PluginMode.FFA) ffaLive.attack(player, animation, client.getGameCycle(), ffaRules(), itemManager);
         if (animation == FANG_SPEC_ANIM) {
+            /*
+             * Fang special: only count it for Corp when the visible player
+             * is actually interacting with Corp. AnimationChanged is fired
+             * for both the local player and visible remote players.
+             */
+            if (!(player.getInteracting() instanceof NPC) ||
+                    ((NPC) player.getInteracting()).getId() != CORP_ID) {
+                return;
+            }
+
             fangCount.put(
                     name,
                     fangCount.getOrDefault(name, 0) + 1
@@ -842,6 +1079,16 @@ public class WeCorpPlugin extends Plugin {
                         client.getGameCycle();
             }
         } else if (animation == VOIDWAKER_ANIM) {
+            /*
+             * Voidwaker special: only count it for Corp when the visible
+             * player is actually interacting with Corp. This includes the
+             * local player and visible remote players.
+             */
+            if (!(player.getInteracting() instanceof NPC) ||
+                    ((NPC) player.getInteracting()).getId() != CORP_ID) {
+                return;
+            }
+
             /*
              * Existing Boosting tracking.
              */
@@ -1076,6 +1323,154 @@ public class WeCorpPlugin extends Plugin {
         pendingMassBgsGameCycle = 0;
     }
 
+    // Only known Corp loot, announced by the game, from a nearby player
+    // during the current Corp encounter or its immediate death window.
+    private boolean recordMassLoot(String message) {
+        java.util.regex.Matcher match = MASS_DROP.matcher(message);
+        if (!match.matches() || (!corpAlive && (corpDeathTime == 0 ||
+                System.currentTimeMillis() - corpDeathTime > 6000))) {
+            return false;
+        }
+        Player local = client.getLocalPlayer();
+        if (local == null || local.getWorldLocation() == null ||
+                local.getWorldLocation().getRegionID() != CORP_REGION) {
+            return false;
+        }
+        String receiver = normalizeName(match.group(1));
+        boolean nearby = receiver.equals(normalizeName(local.getName()));
+        for (Player player : client.getPlayers()) {
+            if (player != null && receiver.equals(normalizeName(player.getName()))) {
+                nearby = true;
+                break;
+            }
+        }
+        if (!nearby) {
+            return false;
+        }
+        String item = match.group(3).trim().replaceFirst("(?i)\\s*\\(Corporeal Beast\\)$", "");
+        String key = item.toLowerCase(java.util.Locale.ROOT);
+        boolean pet = key.equals("pet dark core");
+        // Explicit allowlist avoids treating unrelated game announcements as Corp loot.
+        if (!pet && !java.util.Arrays.asList(
+                "elysian sigil", "arcane sigil", "spectral sigil", "spirit shield",
+                "holy elixir", "jar of spirits", "zamorakian spear", "mystic fire staff",
+                "mystic air staff", "mystic water staff", "mystic earth staff",
+                "pure essence", "cannonball", "cannonballs", "runite ore", "adamantite bar",
+                "runite bar", "onyx bolts (e)", "uncut onyx", "uncut sapphire", "uncut emerald",
+                "uncut ruby", "uncut diamond", "uncut dragonstone", "coins", "soul rune",
+                "death rune", "law rune", "cosmic rune", "nature rune", "blood rune",
+                "raw shark", "raw summer pie", "tuna potato", "white berries", "magic logs",
+                "teak plank", "mahogany logs", "green dragonhide", "blue dragonhide",
+                "adamant arrow", "runite bolts", "dragon bones", "antidote++(4)"
+        ).contains(key)) {
+            return false;
+        }
+        long quantity;
+        try {
+            quantity = match.group(2) == null ? 1L : Long.parseLong(match.group(2).replace(",", ""));
+        } catch (NumberFormatException ex) {
+            return false;
+        }
+        if (quantity <= 0 || quantity > Integer.MAX_VALUE) {
+            return false;
+        }
+        String signature = receiver + "|" + key + "|" + quantity;
+        if (!massLootLines.add(signature)) {
+            return false;
+        }
+        if (!pet) {
+            long price = key.equals("coins") ? 1L : 0L;
+            if (price == 0) {
+                String lookup = key.equals("cannonballs") ? "cannonball" : item;
+                for (var result : itemManager.search(lookup)) {
+                    if (result.getName().equalsIgnoreCase(lookup)) {
+                        price = itemManager.getItemPrice(itemManager.canonicalize(result.getId()));
+                        if (price > 0) break;
+                    }
+                }
+            }
+            if (price > 0) {
+                massLootValues.merge(receiver, quantity * price, Long::sum);
+            }
+        }
+        return true;
+    }
+
+    private boolean recordFfaLoot(String message) {
+        java.util.regex.Matcher match = MASS_DROP.matcher(message);
+        if (!match.matches() || (!corpAlive && (corpDeathTime == 0 ||
+                System.currentTimeMillis() - corpDeathTime > 6000))) {
+            return false;
+        }
+        Player local = client.getLocalPlayer();
+        if (local == null || local.getWorldLocation() == null ||
+                local.getWorldLocation().getRegionID() != CORP_REGION) {
+            return false;
+        }
+        String receiver = normalizeName(match.group(1));
+        boolean nearby = receiver.equals(normalizeName(local.getName()));
+        for (Player player : client.getPlayers()) {
+            if (player != null && receiver.equals(normalizeName(player.getName()))) {
+                nearby = true;
+                break;
+            }
+        }
+        if (!nearby) {
+            return false;
+        }
+        String item = match.group(3).trim().replaceFirst("(?i)\\s*\\(Corporeal Beast\\)$", "");
+        String key = item.toLowerCase(java.util.Locale.ROOT);
+        boolean pet = key.equals("pet dark core");
+        // Explicit allowlist avoids treating unrelated game announcements as Corp loot.
+        if (!pet && !java.util.Arrays.asList(
+                "elysian sigil", "arcane sigil", "spectral sigil", "spirit shield",
+                "holy elixir", "jar of spirits", "zamorakian spear", "mystic fire staff",
+                "mystic air staff", "mystic water staff", "mystic earth staff",
+                "pure essence", "cannonball", "cannonballs", "runite ore", "adamantite bar",
+                "runite bar", "onyx bolts (e)", "uncut onyx", "uncut sapphire", "uncut emerald",
+                "uncut ruby", "uncut diamond", "uncut dragonstone", "coins", "soul rune",
+                "death rune", "law rune", "cosmic rune", "nature rune", "blood rune",
+                "raw shark", "raw summer pie", "tuna potato", "white berries", "magic logs",
+                "teak plank", "mahogany logs", "green dragonhide", "blue dragonhide",
+                "adamant arrow", "runite bolts", "dragon bones", "antidote++(4)"
+        ).contains(key)) {
+            return false;
+        }
+        long quantity;
+        try {
+            quantity = match.group(2) == null ? 1L : Long.parseLong(match.group(2).replace(",", ""));
+        } catch (NumberFormatException ex) {
+            return false;
+        }
+        if (quantity <= 0 || quantity > Integer.MAX_VALUE) {
+            return false;
+        }
+        String signature = receiver + "|" + key + "|" + quantity;
+        if (!ffaLootLines.add(signature)) {
+            return false;
+        }
+        long value = 0L;
+        if (!pet) {
+            long price = key.equals("coins") ? 1L : 0L;
+            if (price == 0) {
+                String lookup = key.equals("cannonballs") ? "cannonball" : item;
+                for (var result : itemManager.search(lookup)) {
+                    if (result.getName().equalsIgnoreCase(lookup)) {
+                        price = itemManager.getItemPrice(itemManager.canonicalize(result.getId()));
+                        if (price > 0) break;
+                    }
+                }
+            }
+            if (price > 0) {
+                value = quantity * price;
+            }
+        }
+        boolean won = !pet && !ffaKillCounted;
+        if (won) ffaKillCounted = true;
+        ffaPanel.record(receiver, normalizeName(local.getName()), won, value, item, quantity, client.getWorld(), ffaKillCounted);
+        return true;
+    }
+
     @Subscribe
     public void onChatMessage(ChatMessage event) {
         if (event.getType() != ChatMessageType.GAMEMESSAGE &&
@@ -1099,8 +1494,36 @@ public class WeCorpPlugin extends Plugin {
         /*
          * Only process Corporeal Beast drop messages.
          */
+        // Mass accepts the ordinary Corp loot announcements as well as the
+        // existing explicitly labelled messages. Other modes keep their filter.
+        if (config.pluginMode() == PluginMode.FFA && atCorp && ffaPanel != null) {
+            boolean accepted = recordFfaLoot(cleanMessage);
+            if (accepted && ffaKillCounted && corpAlive) {
+                long now = System.nanoTime();
+                if (ffaTimingStart != 0 && ffaTimingWorld == client.getWorld()
+                        && now - ffaTimingLastTick <= 3_000_000_000L) {
+                    ffaPanel.recordKillDuration((now - ffaTimingStart) / 1_000_000L);
+                }
+                ffaTimingStart = 0;
+                ffaTimingPreviousAbsent = false;
+                ffaPanel.updateKillClock(-1);
+                if (ffaLive.finish(ffaRules())) {
+                    clientThread.invoke(() -> {
+                        if (config.pluginMode() == PluginMode.FFA) {
+                            client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", "WeCorpCC FFA: Rule violation detected. Check the FFA panel for details.", null);
+                        }
+                    });
+                }
+                corpAlive = false;
+                corpDeathTime = System.currentTimeMillis();
+                killStartTime = 0;
+            }
+            return;
+        }
+        boolean massDrop = config.pluginMode() == PluginMode.MASS && atCorp
+                && recordMassLoot(cleanMessage);
         if (!lowerMessage.contains("received a drop") ||
-                !lowerMessage.contains("corporeal beast")) {
+                (!lowerMessage.contains("corporeal beast") && !massDrop)) {
             return;
         }
 
@@ -1309,7 +1732,8 @@ public class WeCorpPlugin extends Plugin {
                                 getKillCountForName(name),
                                 massFangCount.getOrDefault(name, 0),
                                 massVoidwakerCount.getOrDefault(name, 0),
-                                massDwhCount.getOrDefault(name, 0)
+                                massDwhCount.getOrDefault(name, 0),
+                                massLootValues.getOrDefault(normalizedName, 0L)
                         )
                 );
 
@@ -1352,7 +1776,8 @@ public class WeCorpPlugin extends Plugin {
                                 getKillCountForName(name),
                                 massFangCount.getOrDefault(name, 0),
                                 massVoidwakerCount.getOrDefault(name, 0),
-                                massDwhCount.getOrDefault(name, 0)
+                                massDwhCount.getOrDefault(name, 0),
+                                massLootValues.getOrDefault(normalizedName, 0L)
                         )
                 );
 
@@ -1467,6 +1892,8 @@ public class WeCorpPlugin extends Plugin {
     }
 
     private void fullReset() {
+        massLootValues.clear();
+        massLootLines.clear();
         clearPendingSoloSpec();
         clearPendingMassBgs();
         firstKillTime = 0;
@@ -1491,14 +1918,14 @@ public class WeCorpPlugin extends Plugin {
 
             clientThread.invoke(() ->
             {
-                client.addChatMessage(
+                sendNonFfaChatMessage(
                         ChatMessageType.GAMEMESSAGE,
                         "",
                         summaryTitle,
                         null
                 );
 
-                client.addChatMessage(
+                sendNonFfaChatMessage(
                         ChatMessageType.GAMEMESSAGE,
                         "",
                         summaryDetails,
@@ -1598,7 +2025,7 @@ public class WeCorpPlugin extends Plugin {
             lowHpPlayers.add(normalizedName);
 
             if (!lowHpWarned.contains(normalizedName)) {
-                client.addChatMessage(
+                sendNonFfaChatMessage(
                         ChatMessageType.GAMEMESSAGE,
                         "",
                         name + " is low HP!",
@@ -1700,5 +2127,11 @@ public class WeCorpPlugin extends Plugin {
     WeCorpConfig provideConfig(ConfigManager configManager)
     {
         return configManager.getConfig(WeCorpConfig.class);
+    }
+
+    private void sendNonFfaChatMessage(ChatMessageType type, String name, String message, String sender) {
+        if (config.pluginMode() != PluginMode.FFA) {
+            client.addChatMessage(type, name, message, sender);
+        }
     }
 }

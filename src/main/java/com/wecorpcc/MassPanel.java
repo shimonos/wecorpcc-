@@ -75,6 +75,7 @@ public class MassPanel extends PluginPanel
     private final JButton guideButton = new JButton("Guide");
     private final JButton supportButton = new JButton("Support RuneLite");
     private final JButton discordButton = new JButton("Join WeCorpCC Discord");
+    private final JButton youtubeButton = new JButton("YouTube");
 
     private final Map<String, PlayerMassData> players =
             new LinkedHashMap<>();
@@ -551,6 +552,7 @@ public class MassPanel extends PluginPanel
         discordButton.setFocusable(false);
 
         resetButton.addActionListener(event -> confirmReset());
+        youtubeButton.addActionListener(event -> LinkBrowser.browse("https://www.youtube.com/@shimonosrunescape4483"));
         guideButton.addActionListener(event -> showGuide());
         supportButton.addActionListener(
                 event -> LinkBrowser.browse(
@@ -559,7 +561,7 @@ public class MassPanel extends PluginPanel
         );
         discordButton.addActionListener(
                 event -> LinkBrowser.browse(
-                        "https://discord.gg/DvsmHfHnVX"
+                        "https://discord.gg/54NnsDFRdE"
                 )
         );
     }
@@ -585,6 +587,9 @@ public class MassPanel extends PluginPanel
         wrapper.add(panel);
         wrapper.add(Box.createVerticalStrut(5));
         wrapper.add(discordButton);
+        youtubeButton.setAlignmentX(Component.CENTER_ALIGNMENT);
+        wrapper.add(Box.createVerticalStrut(5));
+        wrapper.add(youtubeButton);
 
         return wrapper;
     }
@@ -679,6 +684,7 @@ public class MassPanel extends PluginPanel
                     stored.tripFangSpecs = Math.max(0, incoming.tripFangSpecs);
                     stored.tripVoidwakerSpecs = Math.max(0, incoming.tripVoidwakerSpecs);
                     stored.tripDwhSpecs = Math.max(0, incoming.tripDwhSpecs);
+                    stored.lootValue = incoming.lootValue;
                     stored.lastSeen = now;
                     stored.currentlyVisible = true;
 
@@ -1083,7 +1089,7 @@ public class MassPanel extends PluginPanel
         row.setMaximumSize(
                 new Dimension(
                         Integer.MAX_VALUE,
-                        62
+                        78
                 )
         );
 
@@ -1207,6 +1213,14 @@ public class MassPanel extends PluginPanel
                 Box.createVerticalStrut(2)
         );
         infoPanel.add(stats);
+        JLabel loot = new JLabel("Loot: " + formatLoot(player.lootValue));
+        loot.setFont(loot.getFont().deriveFont(Font.BOLD, 10f));
+        loot.setForeground(new Color(120, 210, 130));
+        loot.setAlignmentX(Component.LEFT_ALIGNMENT);
+        loot.setToolTipText(String.format(java.util.Locale.US,
+                "Detected loot: %,d GP (announced drops only)", player.lootValue));
+        infoPanel.add(loot);
+        installRemoveMenu(loot, player);
 
         GridBagConstraints c1 =
                 new GridBagConstraints();
@@ -1269,6 +1283,14 @@ public class MassPanel extends PluginPanel
         enablePlayerListScrolling(row);
 
         return row;
+    }
+
+    private String formatLoot(long value)
+    {
+        if (value >= 1_000_000_000L) return String.format(java.util.Locale.US, "%.2fB", value / 1e9);
+        if (value >= 1_000_000L) return String.format(java.util.Locale.US, "%.2fM", value / 1e6);
+        if (value >= 1_000L) return String.format(java.util.Locale.US, "%.1fK", value / 1e3);
+        return value + " GP";
     }
 
     private String buildPlayerStatus(PlayerMassData player)
@@ -1519,6 +1541,7 @@ public class MassPanel extends PluginPanel
         private int tripFangSpecs;
         private int tripVoidwakerSpecs;
         private int tripDwhSpecs;
+        private long lootValue;
         private long lastSeen;
         private boolean currentlyVisible;
 
@@ -1528,6 +1551,13 @@ public class MassPanel extends PluginPanel
                     displayName == null
                             ? ""
                             : displayName;
+        }
+
+        public PlayerMassData(String displayName, int kills, int tripFangSpecs,
+                int tripVoidwakerSpecs, int tripDwhSpecs, long lootValue)
+        {
+            this(displayName, kills, tripFangSpecs, tripVoidwakerSpecs, tripDwhSpecs);
+            this.lootValue = Math.max(0L, lootValue);
         }
 
         public PlayerMassData(

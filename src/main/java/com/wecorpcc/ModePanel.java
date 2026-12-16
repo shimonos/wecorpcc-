@@ -21,6 +21,7 @@ public class ModePanel extends PluginPanel
     private static final String BOOSTING_CARD = "BOOSTING";
     private static final String SOLO_CARD = "SOLO";
     private static final String MASS_CARD = "MASS";
+    private static final String FFA_CARD = "FFA";
 
     private static final Color ACTIVE_COLOR =
             new Color(50, 205, 50);
@@ -38,9 +39,6 @@ public class ModePanel extends PluginPanel
             new EnumMap<>(PluginMode.class);
 
     private final Consumer<PluginMode> modeChangedCallback;
-    private final WeCorpOverlay weCorpOverlay;
-    private JButton overlayToggleButton;
-    private boolean overlayEnabled = true;
 
     private PluginMode currentMode =
             PluginMode.BOOSTING;
@@ -49,12 +47,11 @@ public class ModePanel extends PluginPanel
             WeCorpPanel boostingPanel,
             MassPanel massPanel,
             SoloPanel soloPanel,
-            WeCorpOverlay weCorpOverlay,
+            FfaPanel ffaPanel,
             Consumer<PluginMode> modeChangedCallback)
     {
         this.modeChangedCallback =
                 modeChangedCallback;
-        this.weCorpOverlay = weCorpOverlay;
 
         setLayout(new BorderLayout());
         setBackground(ColorScheme.DARK_GRAY_COLOR);
@@ -81,6 +78,7 @@ public class ModePanel extends PluginPanel
                 massPanel,
                 MASS_CARD
         );
+        cardPanel.add(ffaPanel, FFA_CARD);
         add(selectorPanel, BorderLayout.NORTH);
         add(cardPanel, BorderLayout.CENTER);
 
@@ -133,42 +131,8 @@ public class ModePanel extends PluginPanel
                 )
         );
 
-        overlayToggleButton = new JButton();
-        overlayToggleButton.setFocusable(false);
-        overlayToggleButton.setFont(
-                overlayToggleButton.getFont().deriveFont(
-                        Font.BOLD,
-                        10f
-                )
-        );
-        overlayToggleButton.setBorder(
-                BorderFactory.createEmptyBorder(
-                        5,
-                        7,
-                        5,
-                        7
-                )
-        );
-        overlayToggleButton.setToolTipText(
-                "Show or hide the WeCorpCC game overlay"
-        );
-        overlayToggleButton.addActionListener(event ->
-        {
-            overlayEnabled = !overlayEnabled;
 
-            if (weCorpOverlay != null)
-            {
-                weCorpOverlay.setOverlayEnabled(
-                        overlayEnabled
-                );
-            }
-
-            refreshOverlayToggle();
-        });
-
-        selectorPanel.add(overlayToggleButton);
-        refreshOverlayToggle();
-
+        selectorPanel.add(createModeButton(PluginMode.FFA, "FFA"));
         return selectorPanel;
     }
 
@@ -226,6 +190,10 @@ public class ModePanel extends PluginPanel
             currentMode = safeMode;
             switch (safeMode)
             {
+                case FFA:
+                    cardLayout.show(cardPanel, FFA_CARD);
+                    break;
+
                 case MASS:
                     cardLayout.show(
                             cardPanel,
@@ -256,30 +224,6 @@ public class ModePanel extends PluginPanel
         });
     }
 
-    private void refreshOverlayToggle()
-    {
-        if (overlayToggleButton == null)
-        {
-            return;
-        }
-
-        overlayToggleButton.setText(
-                overlayEnabled
-                        ? "Overlay ✓"
-                        : "Overlay ✕"
-        );
-
-        overlayToggleButton.setForeground(
-                overlayEnabled
-                        ? ACTIVE_COLOR
-                        : Color.RED
-        );
-
-        overlayToggleButton.setBackground(
-                ColorScheme.MEDIUM_GRAY_COLOR
-        );
-    }
-
     private void refreshModeButtons()
     {
         for (Map.Entry<PluginMode, JButton> entry :
@@ -299,6 +243,10 @@ public class ModePanel extends PluginPanel
 
             switch (entry.getKey())
             {
+                case FFA:
+                    label = "FFA";
+                    break;
+
                 case SOLO:
                     label = "Solo";
                     break;

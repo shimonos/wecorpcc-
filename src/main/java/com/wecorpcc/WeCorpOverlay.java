@@ -25,7 +25,6 @@ public class WeCorpOverlay extends OverlayPanel
     private final NPCManager npcManager;
     private final WeCorpPlugin plugin;
     private final WeCorpConfig config;
-    private boolean overlayEnabled = true;
 
     @Inject
     public WeCorpOverlay(
@@ -42,15 +41,10 @@ public class WeCorpOverlay extends OverlayPanel
         setPosition(OverlayPosition.TOP_LEFT);
     }
 
-    void setOverlayEnabled(boolean enabled)
-    {
-        overlayEnabled = enabled;
-    }
-
     @Override
     public Dimension render(Graphics2D graphics)
     {
-        if (!overlayEnabled)
+        if (!config.gameOverlay())
         {
             return null;
         }
@@ -130,6 +124,36 @@ public class WeCorpOverlay extends OverlayPanel
             );
         }
 
+        if (config.pluginMode() == PluginMode.FFA) {
+            java.util.List<FfaLiveTracker.Row> rows = plugin.getFfaRows();
+            if (config.ffaCompactOverlay())
+            {
+                int compliant = 0, violations = 0, unverified = 0;
+                for (FfaLiveTracker.Row r : rows)
+                {
+                    if (r.status > 0) compliant++;
+                    else if (r.status < 0) violations++;
+                    else unverified++;
+                }
+                panelComponent.getChildren().add(LineComponent.builder()
+                        .left("FFA players").right(String.valueOf(rows.size())).build());
+                panelComponent.getChildren().add(LineComponent.builder()
+                        .left("Compliant").right(String.valueOf(compliant)).rightColor(Color.GREEN).build());
+                panelComponent.getChildren().add(LineComponent.builder()
+                        .left("Noncompliant").right(String.valueOf(violations)).rightColor(Color.RED).build());
+                panelComponent.getChildren().add(LineComponent.builder()
+                        .left("Unverified").right(String.valueOf(unverified)).rightColor(Color.GRAY).build());
+            }
+            else
+            {
+            for (FfaLiveTracker.Row r : rows) {
+                Color color = FfaLiveTracker.displayColor(r.status);
+                String generalName = plugin.getFfaGeneralName();
+                boolean isGeneral = generalName != null && r.name != null && generalName.equalsIgnoreCase(r.name.replace(\u0027\u00A0\u0027, \u0027 \u0027).trim());
+                panelComponent.getChildren().add(LineComponent.builder().left((isGeneral ? "<col=FFD700>\u265B <col=" + String.format("%06X", color.getRGB() & 0xFFFFFF) + ">" : "") + r.name + " | " + r.kc + " KC").leftColor(color).right(r.reason).rightColor(color).build());
+            }
+            }
+        }
         return super.render(graphics);
     }
 

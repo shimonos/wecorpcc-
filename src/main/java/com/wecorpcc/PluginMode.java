@@ -4,7 +4,8 @@ public enum PluginMode
 {
     BOOSTING("Boosting"),
     MASS("Mass"),
-    SOLO("Solo");
+    SOLO("Solo"),
+    FFA("FFA");
 
     private final String displayName;
 
